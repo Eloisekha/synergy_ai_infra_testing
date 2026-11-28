@@ -2,3 +2,8 @@ __pycache__/
 *.py[cod]
 
 reports/
+reports_old/
+reports_68258/
+logs_68258/
+*Zone.Identifier
+*.zip

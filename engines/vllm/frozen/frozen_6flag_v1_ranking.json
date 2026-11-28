@@ -1,0 +1,21 @@
+{
+  "spec": "frozen_6flag_v1",
+  "metric": "relative weighted Jaccard",
+  "pairs": {
+    "async_scheduling_off__block_size_32": 0.0,
+    "async_scheduling_off__chunked_prefill": 0.0,
+    "async_scheduling_off__enforce_eager": 0.005,
+    "async_scheduling_off__prefix_caching": 0.055,
+    "async_scheduling_off__scheduler_reserve_full_isl_off": 0.0,
+    "block_size_32__chunked_prefill": 0.0,
+    "block_size_32__enforce_eager": 0.0,
+    "block_size_32__prefix_caching": 0.184,
+    "block_size_32__scheduler_reserve_full_isl_off": 0.0,
+    "chunked_prefill__enforce_eager": 0.0,
+    "chunked_prefill__prefix_caching": 0.0,
+    "chunked_prefill__scheduler_reserve_full_isl_off": 0.0,
+    "enforce_eager__prefix_caching": 0.013,
+    "enforce_eager__scheduler_reserve_full_isl_off": 0.0,
+    "prefix_caching__scheduler_reserve_full_isl_off": 0.045
+  }
+}
