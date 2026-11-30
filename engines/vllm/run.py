@@ -21,6 +21,57 @@ def print_environment():
         print(f"GPU: {torch.cuda.get_device_name(0)}")
 
 
+TOP_K_LOGPROBS = 5
+
+
+def logprob_steps(completion):
+    """
+    [stage: model]
+    completion.logprobs is a list with one entry per generated token.
+    Each entry is a dict {token_id: Logprob(logprob, rank, decoded_token)}.
+    JSON cannot use int keys, so turn each step into a list sorted by rank
+    (rank 1 = the model's top choice).
+    """
+    steps = []
+
+    for step in completion.logprobs or []:
+        candidates = [
+            {
+                "token_id": int(token_id),
+                "logprob": float(lp.logprob),
+                "rank": lp.rank,
+                "decoded": lp.decoded_token,
+            }
+            for token_id, lp in step.items()
+        ]
+        candidates.sort(key=lambda c: c["rank"] if c["rank"] is not None else 10**9)
+        steps.append(candidates)
+
+    return steps
+
+
+def stage_record(test, output):
+    """Everything stage_oracle.py needs for ONE prompt."""
+    completion = output.outputs[0]
+
+    return {
+        "id": test["id"],
+        "group": test.get("group"),
+        "correct_answer": test["answer"],
+
+        # [stage: preprocessing] text -> token IDs
+        "prompt_token_ids": list(output.prompt_token_ids),
+
+        # [stage: model] which token was picked at each step + top-5 candidates
+        "token_ids": list(completion.token_ids),
+        "logprobs": logprob_steps(completion),
+
+        # [stage: post-processing] token IDs -> text, NOT stripped
+        "raw_text": completion.text,
+        "finish_reason": completion.finish_reason,
+    }
+
+
 def run(config: VLLMRunConfig, state: str, flag_f:str, flag_g:str):
     print_environment()
 
@@ -47,27 +98,29 @@ def run(config: VLLMRunConfig, state: str, flag_f:str, flag_g:str):
         sampling_params = SamplingParams(
             temperature=0.0,
             max_tokens=config.max_tokens,
+            # [stage: model] ask vLLM for the top-5 candidates at every generated position, so we can see how confident the model was.
+            logprobs=TOP_K_LOGPROBS,
         )
-
-        #### Original prompt, commented out (kept for reference) ####
-        # prompts = [
-        #     "Explain what a GPU is in one sentence."
-        # ]
 
         #### to read the 20 test prompts from prompts.json ####
         prompts_path = os.path.join(os.path.dirname(__file__), "prompts.json")
         with open(prompts_path) as f:
             tests = json.load(f)
+
+        # Debug helper: N_PROMPTS=1 runs only the first prompt.
+        n_prompts = os.environ.get("N_PROMPTS")
+        if n_prompts:
+            tests = tests[: int(n_prompts)]
+
         prompts = [t["prompt"] for t in tests]
 
+        # (preprocessing): llm.generate() sends the raw text.
         outputs = llm.generate(
             prompts,
             sampling_params,
         )
 
-        text = outputs[0].outputs[0].text.strip()
-
-        #### to collect all 20 answer ####
+        #### to collect all answers ####
         answers = [o.outputs[0].text.strip() for o in outputs]
         text = "\n".join(answers)
 
@@ -85,6 +138,20 @@ def run(config: VLLMRunConfig, state: str, flag_f:str, flag_g:str):
         report["results"] = [
             {"id": t["id"], "correct_answer": t["answer"], "vllm_answer": a}
             for t, a in zip(tests, answers)
+        ]
+
+        #### stage-by-stage data for stage_oracle.py ####
+        report["prompt_mode"] = "raw_generate_no_chat_template"
+        report["environment"] = {
+            "vllm": vllm.__version__,
+            "torch": torch.__version__,
+            "gpu": (
+                torch.cuda.get_device_name(0)
+                if torch.cuda.is_available() else None
+            ),
+        }
+        report["stages"] = [
+            stage_record(t, o) for t, o in zip(tests, outputs)
         ]
 
         success = True
