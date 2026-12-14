@@ -267,7 +267,7 @@ def main():
         print(f"{name:15s}: {stages.get(name, 0)}")
 
     # ---- save
-    out_dir = report_dir(flag_f, flag_g)
+    out_dir = pair_dir(flag_f, flag_g)
     with open(os.path.join(out_dir, "stage_oracle.json"), "w") as f:
         json.dump({"tie_gap": TIE_GAP, "rows": rows, "patterns": summary}, f, indent=2)
 
