@@ -1,4 +1,31 @@
+"""
+Stage oracle: for every prompt, find WHERE two configs start to differ.
 
+    input -> preprocessing -> model -> post-processing -> output
+             (token IDs)     (picked   (token IDs -> text)
+                              tokens +
+                              logprobs)
+
+For each state (10, 01, 11) compared with the baseline 00:
+
+  1. preprocessing : are the prompt token IDs identical?
+  2. model         : first generated position where token IDs differ,
+                     and how confident the baseline was there
+                     (gap = top-1 logprob - top-2 logprob)
+  3. post-processing: if token IDs are identical, is the raw text identical?
+
+Then, using the known correct answers, each prompt gets a pattern:
+  - all_correct          : correct in all 4 states
+  - consistent_wrong     : wrong in all 4 states with the same output
+                           -> model mistake, engine is consistent
+  - config_dependent     : output differs between states
+                           -> look at the divergence + gap
+
+Usage (from the repo root, after test_pair.py has made the 4 reports):
+    python engines/vllm/stage_oracle.py
+    python engines/vllm/stage_oracle.py chunked_prefill prefix_caching
+    TIE_GAP=0.5 python engines/vllm/stage_oracle.py
+"""
 
 import csv
 import json
@@ -9,16 +36,26 @@ import sys
 from pairs import STATES, report_dir, resolve_pair
 
 BASE = "00"
+
+# A divergence where the baseline's top-1 and top-2 logprobs are closer than
+# this is called a "near tie". 0.1 is a starting value, not a known truth:
+# this threshold is something to discuss with the professor.
 TIE_GAP = float(os.environ.get("TIE_GAP", "0.1"))
 
 
 # ---------------------------------------------------------------- loading
 
+def pair_dir(flag_f, flag_g):
+    # STAGE_DIR=reports/hf_mac lets this oracle read reports that were not
+    # made by run.py (e.g. the CPU/Mac prototype in engines/hf/run_hf.py).
+    return os.environ.get("STAGE_DIR") or report_dir(flag_f, flag_g)
+
+
 def load_reports(flag_f, flag_g):
     reports = {}
 
     for state in STATES:
-        path = os.path.join(report_dir(flag_f, flag_g), f"{state}.json")
+        path = os.path.join(pair_dir(flag_f, flag_g), f"{state}.json")
 
         if not os.path.exists(path):
             raise SystemExit(f"Missing report: {path} (run test_pair.py first)")
